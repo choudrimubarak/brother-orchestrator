@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, ReactNode } from 'react';
-import { Activity as ActivityIcon, BookOpen, Bot, Building2, Check, Download, LayoutDashboard, ListChecks, Pencil, Plus, Settings, Trash2, Upload, Users } from 'lucide-react';
+import { Activity as ActivityIcon, BookOpen, Bot, Check, Download, LayoutDashboard, ListChecks, Pencil, Plus, Settings, Trash2, Upload, Users } from 'lucide-react';
 import { LIMITS, actionLabels, actionsFor, activityLabels, addAgent, addProject, addTask, agentColors, agentLimitOptions, colorLabels, filterTasks, makeWorkspace, moveTask, officePresence, parseWorkspace, removeAgent, removeProject, removeTask, statusLabels, summarize, themeLabels, themes, tokenActionLabels, tokenActionNotes, tokenActions, tokenThresholds, updateAgent, updateSettings, zoneLabels, zoneNotes } from './model.ts';
 import type { Activity, Agent, AgentInput, OfficeZone, TaskStatus, Theme, TokenAction, TokenThreshold, Workspace, WorkspaceSettings } from './model.ts';
 import { Figure } from './office.tsx';
@@ -17,7 +17,7 @@ function readStored(): { workspace: Workspace; unreadable: boolean } {
   }
 }
 
-type Page = 'overview' | 'agents' | 'tasks' | 'virtual-office' | 'office' | 'activity' | 'guide' | 'settings';
+type Page = 'overview' | 'agents' | 'tasks' | 'virtual-office' | 'activity' | 'guide' | 'settings';
 type Confirm = { title: string; body: string; action: string; run: () => void };
 type PageProps = { ws: Workspace; commit: (next: Workspace) => boolean; ask: (confirm: Confirm) => void; go: (page: Page) => void; saveFailed: boolean };
 
@@ -25,8 +25,7 @@ const navItems: { id: Page; label: string; icon: typeof Bot; note: string }[] = 
   { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, note: 'Jumlah agent dan tugas, hasil yang menunggu keputusan kamu, serta aktivitas terbaru.' },
   { id: 'agents', label: 'Agent', icon: Bot, note: 'Daftar agent kamu: nama, peran, dan label sumber AI yang dipakai. Tambah, ubah, atau hapus di sini.' },
   { id: 'tasks', label: 'Tugas', icon: ListChecks, note: 'Buat proyek dan tugas, lalu gerakkan statusnya: Antre, Dikerjakan, Butuh review, Selesai, atau Perlu revisi.' },
-  { id: 'virtual-office', label: 'Virtual Office', icon: Users, note: 'Papan tim per ruang: lihat peran, status, dan tugas tiap agent, lalu buka Tugas untuk menggerakkannya.' },
-  { id: 'office', label: 'Kantor', icon: Building2, note: 'Denah visual tiga ruang yang menunjukkan posisi agent di meja kerja, meja review, atau ruang istirahat.' },
+  { id: 'virtual-office', label: 'Virtual Office', icon: Users, note: 'Denah virtual tiga ruang: gambar, peran, status, dan tugas tiap agent, lalu buka Tugas untuk menggerakkannya.' },
   { id: 'activity', label: 'Aktivitas', icon: ActivityIcon, note: `Catatan ${LIMITS.events} perubahan terakhir di ruang kerja ini.` },
   { id: 'guide', label: 'Panduan', icon: BookOpen, note: 'Penjelasan menu, langkah setup, serta ekspor, impor, dan hapus data.' },
   { id: 'settings', label: 'Pengaturan', icon: Settings, note: 'Pilih batas agent (8, 12, 18, 25), tema terang atau gelap, dan aturan saat token hampir habis.' },
@@ -390,52 +389,12 @@ function TasksPage({ ws, commit, ask, go }: PageProps) {
   );
 }
 
-function OfficePage({ ws, go }: PageProps) {
-  const presence = officePresence(ws);
-  const zones: OfficeZone[] = ['desk', 'review', 'lounge'];
-  return (
-    <>
-      <PageHead title="Kantor" note="Posisi agent mengikuti status tugasnya. Ubah status di menu Tugas untuk memindahkan agent." />
-      {presence.length ? (
-        <div className="office">
-          {zones.map(zone => {
-            const seats = presence.filter(entry => entry.zone === zone);
-            return (
-              <section className={`zone zone-${zone}`} key={zone} aria-label={zoneLabels[zone]}>
-                <h2>{zoneLabels[zone]} <span className="count">{seats.length}</span></h2>
-                <p className="form-note">{zoneNotes[zone]}</p>
-                {seats.length ? (
-                  <ul className="seats">
-                    {seats.map(({ agent, activity, task }) => (
-                      <li key={agent.id}>
-                        <Figure zone={zone} color={agent.color} />
-                        <strong>{agent.name}</strong>
-                        <span className={`badge ${activity}`}>{activityLabels[activity]}</span>
-                        {task && <small>{task.id} · {task.title}</small>}
-                      </li>
-                    ))}
-                  </ul>
-                ) : <p className="zone-empty">Kosong</p>}
-              </section>
-            );
-          })}
-        </div>
-      ) : (
-        <section className="panel">
-          <p className="empty">Kantor masih kosong. Tambah agent untuk melihatnya di sini.</p>
-          <div className="panel-body"><button className="secondary" onClick={() => go('agents')}>Buka Agent</button></div>
-        </section>
-      )}
-    </>
-  );
-}
-
 function VirtualOfficePage({ ws, go }: PageProps) {
   const presence = officePresence(ws);
   const zones: OfficeZone[] = ['desk', 'review', 'lounge'];
   return (
     <>
-      <PageHead title="Virtual Office" note="Papan tim per ruang untuk melihat peran, status, dan tugas tiap agent. Untuk denah visualnya, buka menu Kantor.">
+      <PageHead title="Virtual Office" note="Denah virtual tiga ruang: lihat gambar, peran, status, dan tugas tiap agent. Posisinya mengikuti status tugas.">
         {presence.length > 0 && <button className="secondary" onClick={() => go('tasks')}>Buka Tugas</button>}
       </PageHead>
       {presence.length ? (
@@ -453,13 +412,17 @@ function VirtualOfficePage({ ws, go }: PageProps) {
                   <ul className="vo-list">
                     {seats.map(({ agent, activity, task }) => (
                       <li className="vo-card" key={agent.id}>
-                        <div className="vo-person">
-                          <Avatar agent={agent} />
-                          <div className="row-main">
-                            <strong>{agent.name}</strong>
-                            <span>{agent.role || 'Peran belum diisi'}</span>
+                        <div className="vo-card-top">
+                          <div className="vo-figure"><Figure zone={zone} color={agent.color} /></div>
+                          <div className="vo-details">
+                            <div className="vo-person">
+                              <div className="row-main">
+                                <strong>{agent.name}</strong>
+                                <span>{agent.role || 'Peran belum diisi'}</span>
+                              </div>
+                            </div>
+                            <span className={`badge ${activity}`}>{activityLabels[activity]}</span>
                           </div>
-                          <span className={`badge ${activity}`}>{activityLabels[activity]}</span>
                         </div>
                         {task ? (
                           <div className="vo-task">
@@ -470,14 +433,14 @@ function VirtualOfficePage({ ws, go }: PageProps) {
                       </li>
                     ))}
                   </ul>
-                ) : <p className="zone-empty">Kosong</p>}
+                ) : <p className="vo-empty">Kosong</p>}
               </section>
             );
           })}
         </div>
       ) : (
         <section className="panel">
-          <p className="empty">Virtual Office masih kosong. Tambah agent untuk melihat papan tim di sini.</p>
+          <p className="empty">Virtual Office masih kosong. Tambah agent untuk melihat gambarnya di sini.</p>
           <div className="panel-body"><button className="secondary" onClick={() => go('agents')}>Buka Agent</button></div>
         </section>
       )}
@@ -551,7 +514,7 @@ function GuidePage({ ws, ask, replace }: PageProps & { replace: (next: Workspace
           <li>Buat tugas, pilih proyek dan agent penanggung jawabnya.</li>
           <li>Tekan Mulai saat agent mengerjakan, lalu Ajukan review saat hasilnya siap.</li>
           <li>Periksa hasilnya, lalu Setujui atau Minta revisi dari Ringkasan atau Tugas.</li>
-          <li>Pantau posisi tim di Virtual Office atau denahnya di Kantor.</li>
+          <li>Pantau posisi tim dan gambar tiap agent di Virtual Office.</li>
           <li>Ekspor data secara berkala sebagai cadangan.</li>
         </ol>
       </section>
@@ -743,7 +706,6 @@ export default function App() {
         {page === 'agents' && <AgentsPage {...props} />}
         {page === 'tasks' && <TasksPage {...props} />}
         {page === 'virtual-office' && <VirtualOfficePage {...props} />}
-        {page === 'office' && <OfficePage {...props} />}
         {page === 'activity' && <ActivityPage {...props} />}
         {page === 'guide' && <GuidePage {...props} replace={setWs} />}
         {page === 'settings' && <SettingsPage {...props} />}

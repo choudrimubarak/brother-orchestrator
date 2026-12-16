@@ -35,7 +35,6 @@
   --dot-green: #2c8a57;
   --dot-blue: #2f6fbe;
   --dot-amber: #b9821a;
-  --office-line: #94a2ad;
   --shadow-dialog: #1b252d33;
   --backdrop: #202a3266;
   --prop-dark: #3d4a55;
@@ -85,7 +84,6 @@ html[data-theme='dark'] {
   --dot-green: #4bb37a;
   --dot-blue: #69a4e8;
   --dot-amber: #d3a240;
-  --office-line: #536875;
   --shadow-dialog: #00000073;
   --backdrop: #05090bb3;
   --prop-dark: #687c88;
@@ -236,18 +234,6 @@ html[data-theme='dark'] [data-color='rose'] { --c: #ec9cbc; }
 html[data-theme='dark'] [data-color='slate'] { --c: #a9bccb; }
 .avatar { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--c); font-weight: 600; }
 
-.office { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); grid-template-areas: 'desk review' 'desk lounge'; border: 2px solid var(--office-line); border-radius: 8px; background: var(--surface); overflow: hidden; }
-.zone { min-width: 0; min-height: 220px; padding: 16px; }
-.zone h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
-.zone .count { margin-left: 4px; }
-.zone-desk { grid-area: desk; border-right: 2px solid var(--office-line); }
-.zone-review { grid-area: review; border-bottom: 2px solid var(--office-line); }
-.zone-lounge { grid-area: lounge; background: var(--surface-soft); }
-.zone-empty { margin-top: 32px; color: var(--quiet); font-size: 12px; text-align: center; }
-.seats { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 20px 8px; list-style: none; margin: 16px 0 0; padding: 0; }
-.seats li { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; }
-.seats strong { max-width: 100%; font-weight: 600; overflow-wrap: anywhere; }
-.seats small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; max-width: 100%; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .figure { display: block; }
 .fig-head { fill: color-mix(in srgb, var(--c) 18%, var(--surface)); stroke: var(--c); stroke-width: 2; }
 .fig-body { fill: var(--c); }
@@ -265,13 +251,17 @@ html[data-theme='dark'] [data-color='slate'] { --c: #a9bccb; }
 .vo-list { list-style: none; margin: 8px 0 0; padding: 0; }
 .vo-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 16px; }
 .vo-card + .vo-card { border-top: 1px solid var(--line); }
-.vo-person { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vo-card-top { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.vo-figure { flex-shrink: 0; width: 80px; padding: 4px 8px; border-radius: 8px; background: var(--surface-soft); }
+.vo-figure .figure { width: 100%; height: auto; }
+.vo-details { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.vo-person { display: flex; width: 100%; align-items: center; gap: 8px; min-width: 0; }
 .vo-person .row-main { flex: 1; }
 .vo-task { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border-radius: 6px; background: var(--surface-soft); }
 .vo-task small { color: var(--muted); font-size: 12px; line-height: 16px; }
 .vo-task span { overflow-wrap: anywhere; }
 .vo-idle { color: var(--muted); font-size: 12px; line-height: 16px; }
-.vo-zone .zone-empty { margin: 16px 16px 24px; }
+.vo-empty { margin: 16px 16px 24px; color: var(--quiet); font-size: 12px; text-align: center; }
 
 dialog { width: min(420px, calc(100% - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 16px 40px var(--shadow-dialog); }
 dialog::backdrop { background: var(--backdrop); }
@@ -293,9 +283,6 @@ dialog p { margin: 8px 0 20px; color: var(--muted); overflow-wrap: anywhere; }
   .row { flex-wrap: wrap; }
   .row-main { flex-basis: 60%; }
   .row-meta { flex-basis: 100%; }
-  .office { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'desk' 'review' 'lounge'; }
-  .zone { min-height: 0; }
-  .zone-desk { border-right: 0; border-bottom: 2px solid var(--office-line); }
 }
 @media (max-width: 700px) {
   .vo-board { grid-template-columns: minmax(0, 1fr); }

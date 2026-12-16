@@ -29,8 +29,7 @@ Buka alamat yang muncul di terminal (biasanya `http://127.0.0.1:5173/`).
 | Ringkasan | Jumlah agent dan tugas per status, hasil yang menunggu keputusan kamu, aktivitas terbaru |
 | Agent | Tambah, ubah, dan hapus agent: nama, peran, label sumber AI, warna |
 | Tugas | Kelola proyek, buat tugas, gerakkan status, cari dan saring |
-| Virtual Office | Papan tim per ruang: peran, status, dan tugas tiap agent |
-| Kantor | Denah visual tiga ruang: meja kerja, meja review, ruang istirahat |
+| Virtual Office | Denah virtual tiga ruang: gambar, peran, status, dan tugas tiap agent |
 | Aktivitas | 50 perubahan terakhir |
 | Panduan | Langkah setup, ekspor dan impor data, hapus semua data |
 | Pengaturan | Batas agent (8, 12, 18, atau 25), tema Terang/Gelap, dan kebijakan saat token hampir habis |
@@ -43,7 +42,7 @@ Antre → Dikerjakan → Butuh review → Selesai
                     Perlu revisi → Antre
 ```
 
-Posisi agent di kantor mengikuti tugasnya:
+Posisi agent di Virtual Office mengikuti tugasnya:
 
 - **Meja kerja**: punya tugas yang antre atau sedang dikerjakan.
 - **Meja review**: semua tugas yang tersisa menunggu keputusan atau revisi.
@@ -68,9 +67,9 @@ Posisi agent di kantor mengikuti tugasnya:
 ## Struktur
 
 ```
-src/model.ts       Semua aturan: agent, proyek, tugas, alur status, posisi kantor, validasi data
+src/model.ts       Semua aturan: agent, proyek, tugas, alur status, posisi Virtual Office, validasi data
 src/App.tsx        Tampilan tiap menu dan penyimpanan ke localStorage
-src/office.tsx     Gambar agent di kantor (SVG)
+src/office.tsx     Gambar agent di Virtual Office (SVG)
 src/styles.css     Warna dan tata letak
 tests/model.test.ts  Tes untuk src/model.ts
 ```
