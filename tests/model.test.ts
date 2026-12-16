@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LIMITS, actionsFor, addAgent, addProject, addTask, filterTasks, isSourceLabel, makeWorkspace, moveTask, officePresence, parseWorkspace, removeAgent, removeProject, removeTask, summarize, updateAgent } from '../src/model.ts';
-import type { TaskAction, Workspace } from '../src/model.ts';
+import { LIMITS, MAX_AGENTS, setAgentLimit, actionsFor, addAgent, addProject, addTask, filterTasks, isSourceLabel, makeWorkspace, moveTask, officePresence, parseWorkspace, removeAgent, removeProject, removeTask, summarize, updateAgent, updateSettings } from '../src/model.ts';
+import type { TaskAction, Workspace, WorkspaceSettings } from '../src/model.ts';
 
 const agent = (name: string, extra: Partial<{ role: string; source: string; color: string }> = {}) => ({ name, role: '', source: '', color: 'teal', ...extra });
 
@@ -26,7 +26,7 @@ const walk = (ws: Workspace, id: string, actions: TaskAction[], now = 6000) => f
 
 describe('empty workspace', () => {
   it('starts with no agents, projects, tasks or events', () => {
-    assert.deepEqual(makeWorkspace(), { seq: 0, taskSeq: 0, agents: [], projects: [], tasks: [], events: [] });
+    assert.deepEqual(makeWorkspace(), { seq: 0, taskSeq: 0, settings: { agentLimit: 12, theme: 'light', tokenGuard: { remainingPercent: 20, action: 'stop' } }, agents: [], projects: [], tasks: [], events: [] });
   });
   it('summarizes and places nobody', () => {
     assert.deepEqual(summarize(makeWorkspace()), { agents: 0, active: 0, review: 0, blocked: 0, done: 0 });
@@ -76,6 +76,90 @@ describe('agents', () => {
     assert.deepEqual(removed.agents.map(item => item.id), ['a3']);
     assert.equal(removed.tasks.length, 1);
     assert.equal(removeAgent(done, 'a99'), done);
+  });
+});
+
+describe('agent capacity settings', () => {
+  it('changes the limit immutably and records the change', () => {
+    const ws = seed();
+    const next = setAgentLimit(ws, 25, 4000);
+    assert.equal(next.settings.agentLimit, 25);
+    assert.equal(next.settings.theme, 'light');
+    assert.deepEqual(next.settings.tokenGuard, ws.settings.tokenGuard);
+    assert.equal(ws.settings.agentLimit, 12);
+    assert.equal(next.agents, ws.agents);
+    assert.equal(next.tasks, ws.tasks);
+    assert.deepEqual(next.events[0], { id: `e${ws.seq + 1}`, message: 'Batas agent diubah menjadi 25', at: 4000, tone: 'muted' });
+    assert.equal(setAgentLimit(next, 25), next);
+  });
+  it('accepts only the 8, 12, 18 and 25 presets', () => {
+    const ws = seed();
+    assert.deepEqual([8, 12, 18, 25].map(limit => setAgentLimit(ws, limit).settings.agentLimit), [8, 12, 18, 25]);
+    for (const limit of [0, -1, 1, 2, 4, 10, 13, 24, 30, 100, -8, 8.5, 12.25, MAX_AGENTS + 1, NaN, Infinity, '18' as unknown as number]) {
+      assert.equal(setAgentLimit(ws, limit), ws, String(limit));
+    }
+    assert.equal(MAX_AGENTS, 25);
+  });
+  it('rejects a preset smaller than the existing team', () => {
+    let ws = seed();
+    for (let index = 2; index < 8; index++) ws = addAgent(ws, agent(`Anggota ${index}`));
+    assert.equal(ws.agents.length, 8);
+    assert.equal(setAgentLimit(ws, 8).settings.agentLimit, 8);
+    ws = addAgent(ws, agent('Anggota 9'));
+    assert.equal(setAgentLimit(ws, 8), ws);
+    assert.equal(setAgentLimit(ws, 12).settings.agentLimit, 12);
+  });
+  it('allows more than 12 agents only after raising the limit', () => {
+    let ws = setAgentLimit(makeWorkspace(), 25);
+    for (let index = 0; index < 25; index++) ws = freeze(addAgent(ws, agent(`Agent ${index}`)));
+    assert.equal(ws.agents.length, 25);
+    assert.equal(addAgent(ws, agent('Lebih')), ws);
+    assert.deepEqual(parseWorkspace(JSON.stringify(ws)), ws);
+    assert.equal(officePresence(ws).length, 25);
+  });
+  it('keeps a completed workspace when lowering the limit to the current count', () => {
+    let ws = seed();
+    for (let index = 2; index < 8; index++) ws = addAgent(ws, agent(`Anggota ${index}`));
+    ws = walk(task(ws, 'Satu'), 'T-001', ['start', 'submit', 'approve']);
+    const next = setAgentLimit(ws, 8);
+    assert.equal(next.settings.agentLimit, 8);
+    assert.equal(next.tasks, ws.tasks);
+    assert.equal(next.projects, ws.projects);
+    assert.equal(next.agents, ws.agents);
+    assert.deepEqual(parseWorkspace(JSON.stringify(next)), next);
+  });
+  it('updates theme and token policy in one immutable change', () => {
+    const ws = seed();
+    const settings: WorkspaceSettings = { agentLimit: 18, theme: 'dark', tokenGuard: { remainingPercent: 10, action: 'review' } };
+    const next = updateSettings(ws, settings, 4000);
+    assert.deepEqual(next.settings, settings);
+    assert.equal(next.agents, ws.agents);
+    assert.equal(next.tasks, ws.tasks);
+    assert.equal(ws.settings.theme, 'light');
+    assert.equal(ws.settings.tokenGuard.action, 'stop');
+    assert.equal(next.events[0].message, 'Pengaturan diperbarui: batas agent 18, tema gelap, token tersisa 10%, aksi token ajukan review');
+    assert.equal(updateSettings(next, { ...settings, tokenGuard: { ...settings.tokenGuard } }), next);
+    assert.deepEqual(parseWorkspace(JSON.stringify(next)), next);
+  });
+  it('rejects invalid theme, token policy or capacity in updateSettings', () => {
+    const ws = seed();
+    const base: WorkspaceSettings = ws.settings;
+    const invalid: unknown[] = [
+      null,
+      { ...base, agentLimit: 13 },
+      { ...base, agentLimit: 8, theme: 'blue' },
+      { ...base, theme: undefined },
+      { ...base, tokenGuard: null },
+      { ...base, tokenGuard: { remainingPercent: 15, action: 'stop' } },
+      { ...base, tokenGuard: { remainingPercent: 20, action: 'continue' } },
+      { ...base, tokenGuard: { remainingPercent: '20', action: 'stop' } },
+    ];
+    invalid.forEach((value, index) => assert.equal(updateSettings(ws, value as WorkspaceSettings), ws, `case ${index}`));
+    let eight = ws;
+    for (let index = 2; index < 8; index++) eight = addAgent(eight, agent(`Anggota ${index}`));
+    assert.equal(updateSettings(eight, { ...eight.settings, agentLimit: 8, theme: 'dark' }).settings.agentLimit, 8);
+    eight = addAgent(eight, agent('Anggota 9'), 5000);
+    assert.equal(updateSettings(eight, { ...eight.settings, agentLimit: 8, theme: 'dark' }), eight);
   });
 });
 
@@ -259,8 +343,45 @@ describe('saved data', () => {
     assert.equal(next.tasks[0].id, 'T-003');
     assert.equal(new Set(next.events.map(event => event.id)).size, next.events.length);
   });
+  it('loads older backups without settings using the original defaults', () => {
+    assert.deepEqual(edit(data => { delete data.settings; }), full());
+  });
+  it('fills the new theme and token defaults for a backup with only an agent limit', () => {
+    const ws = edit(data => { delete data.settings.theme; delete data.settings.tokenGuard; });
+    assert.deepEqual(ws?.settings, { agentLimit: 12, theme: 'light', tokenGuard: { remainingPercent: 20, action: 'stop' } });
+    assert.deepEqual(ws, edit(() => {}));
+  });
+  it('rejects invalid settings without silently replacing them', () => {
+    for (const settings of [
+      null, [], {}, '25', { agentLimit: 0 }, { agentLimit: 1 }, { agentLimit: 13 }, { agentLimit: 24 }, { agentLimit: 100 },
+      { agentLimit: 1.5 }, { agentLimit: MAX_AGENTS + 1 }, { agentLimit: '25' },
+      { agentLimit: 12, theme: 'blue' }, { agentLimit: 12, theme: null },
+      { agentLimit: 12, theme: 'dark', tokenGuard: null },
+      { agentLimit: 12, tokenGuard: { remainingPercent: 15, action: 'stop' } },
+      { agentLimit: 12, tokenGuard: { remainingPercent: 20, action: 'continue' } },
+      { agentLimit: 12, tokenGuard: { remainingPercent: '20', action: 'stop' } },
+    ]) {
+      assert.equal(edit(data => { data.settings = settings; }), null, JSON.stringify(settings));
+    }
+  });
+  it('rejects timestamps outside the valid Date range', () => {
+    for (const value of [8.64e15 + 1, 1e20, Number.MAX_SAFE_INTEGER, -1]) {
+      assert.equal(edit(data => { data.events[0].at = value; }), null, `event ${value}`);
+      assert.equal(edit(data => { data.tasks[0].createdAt = value; }), null, `createdAt ${value}`);
+      assert.equal(edit(data => { data.tasks[0].updatedAt = value; }), null, `updatedAt ${value}`);
+    }
+  });
+  it('rejects a backup whose team exceeds its saved or default limit', () => {
+    let ws = setAgentLimit(makeWorkspace(), 25);
+    for (let index = 0; index < 13; index++) ws = addAgent(ws, agent(`Agent ${index}`));
+    const data = JSON.parse(JSON.stringify(ws));
+    data.settings.agentLimit = 12;
+    assert.equal(parseWorkspace(JSON.stringify(data)), null);
+    delete data.settings;
+    assert.equal(parseWorkspace(JSON.stringify(data)), null);
+  });
   it('drops unknown fields instead of keeping them', () => {
-    const ws = edit(data => { data.extra = 'x'; data.agents[0].apiKey = 'x'; })!;
+    const ws = edit(data => { data.extra = 'x'; data.agents[0].apiKey = 'x'; data.settings.extra = 'x'; data.settings.tokenGuard.extra = 'x'; })!;
     assert.deepEqual(ws, full());
   });
 });

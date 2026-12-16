@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, ReactNode } from 'react';
-import { Activity as ActivityIcon, BookOpen, Bot, Building2, Check, Download, LayoutDashboard, ListChecks, Pencil, Plus, Trash2, Upload } from 'lucide-react';
-import { LIMITS, actionLabels, actionsFor, activityLabels, addAgent, addProject, addTask, agentColors, colorLabels, filterTasks, makeWorkspace, moveTask, officePresence, parseWorkspace, removeAgent, removeProject, removeTask, statusLabels, summarize, updateAgent, zoneLabels, zoneNotes } from './model.ts';
-import type { Activity, Agent, AgentInput, OfficeZone, TaskStatus, Workspace } from './model.ts';
+import { Activity as ActivityIcon, BookOpen, Bot, Building2, Check, Download, LayoutDashboard, ListChecks, Pencil, Plus, Settings, Trash2, Upload, Users } from 'lucide-react';
+import { LIMITS, actionLabels, actionsFor, activityLabels, addAgent, addProject, addTask, agentColors, agentLimitOptions, colorLabels, filterTasks, makeWorkspace, moveTask, officePresence, parseWorkspace, removeAgent, removeProject, removeTask, statusLabels, summarize, themeLabels, themes, tokenActionLabels, tokenActionNotes, tokenActions, tokenThresholds, updateAgent, updateSettings, zoneLabels, zoneNotes } from './model.ts';
+import type { Activity, Agent, AgentInput, OfficeZone, TaskStatus, Theme, TokenAction, TokenThreshold, Workspace, WorkspaceSettings } from './model.ts';
 import { Figure } from './office.tsx';
 
 const STORAGE_KEY = 'brother-orchestrator:workspace:v1';
@@ -17,17 +17,19 @@ function readStored(): { workspace: Workspace; unreadable: boolean } {
   }
 }
 
-type Page = 'overview' | 'agents' | 'tasks' | 'office' | 'activity' | 'guide';
+type Page = 'overview' | 'agents' | 'tasks' | 'virtual-office' | 'office' | 'activity' | 'guide' | 'settings';
 type Confirm = { title: string; body: string; action: string; run: () => void };
-type PageProps = { ws: Workspace; commit: (next: Workspace) => boolean; ask: (confirm: Confirm) => void; go: (page: Page) => void };
+type PageProps = { ws: Workspace; commit: (next: Workspace) => boolean; ask: (confirm: Confirm) => void; go: (page: Page) => void; saveFailed: boolean };
 
 const navItems: { id: Page; label: string; icon: typeof Bot; note: string }[] = [
   { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, note: 'Jumlah agent dan tugas, hasil yang menunggu keputusan kamu, serta aktivitas terbaru.' },
   { id: 'agents', label: 'Agent', icon: Bot, note: 'Daftar agent kamu: nama, peran, dan label sumber AI yang dipakai. Tambah, ubah, atau hapus di sini.' },
   { id: 'tasks', label: 'Tugas', icon: ListChecks, note: 'Buat proyek dan tugas, lalu gerakkan statusnya: Antre, Dikerjakan, Butuh review, Selesai, atau Perlu revisi.' },
-  { id: 'office', label: 'Kantor', icon: Building2, note: 'Denah sederhana yang menunjukkan agent sedang di meja kerja, meja review, atau ruang istirahat.' },
+  { id: 'virtual-office', label: 'Virtual Office', icon: Users, note: 'Papan tim per ruang: lihat peran, status, dan tugas tiap agent, lalu buka Tugas untuk menggerakkannya.' },
+  { id: 'office', label: 'Kantor', icon: Building2, note: 'Denah visual tiga ruang yang menunjukkan posisi agent di meja kerja, meja review, atau ruang istirahat.' },
   { id: 'activity', label: 'Aktivitas', icon: ActivityIcon, note: `Catatan ${LIMITS.events} perubahan terakhir di ruang kerja ini.` },
   { id: 'guide', label: 'Panduan', icon: BookOpen, note: 'Penjelasan menu, langkah setup, serta ekspor, impor, dan hapus data.' },
+  { id: 'settings', label: 'Pengaturan', icon: Settings, note: 'Pilih batas agent (8, 12, 18, 25), tema terang atau gelap, dan aturan saat token hampir habis.' },
 ];
 
 const timeFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -140,14 +142,14 @@ function OverviewPage({ ws, commit, go }: PageProps) {
 
 const emptyAgent: AgentInput = { name: '', role: '', source: '', color: agentColors[0] };
 
-function AgentsPage({ ws, commit, ask }: PageProps) {
+function AgentsPage({ ws, commit, ask, go }: PageProps) {
   const [form, setForm] = useState(emptyAgent);
   const [editing, setEditing] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [listError, setListError] = useState('');
   const nameInput = useRef<HTMLInputElement>(null);
   const presence = officePresence(ws);
-  const full = !editing && ws.agents.length >= LIMITS.agents;
+  const full = !editing && ws.agents.length >= ws.settings.agentLimit;
 
   function closeForm() {
     setForm(emptyAgent);
@@ -181,7 +183,7 @@ function AgentsPage({ ws, commit, ask }: PageProps) {
 
   return (
     <>
-      <PageHead title="Agent" note={`${ws.agents.length} dari maksimum ${LIMITS.agents} agent.`} />
+      <PageHead title="Agent" note={`${ws.agents.length} dari maksimum ${ws.settings.agentLimit} agent.`} />
       <form className="panel form" onSubmit={submit}>
         <h2>{editing ? `Ubah ${agentName(ws, editing)}` : 'Tambah agent'}</h2>
         <div className="fields">
@@ -205,7 +207,10 @@ function AgentsPage({ ws, commit, ask }: PageProps) {
         <div className="form-actions">
           <button className="primary" type="submit" disabled={full}><Plus size={15} />{editing ? 'Simpan perubahan' : 'Tambah agent'}</button>
           {editing && <button className="ghost" type="button" onClick={closeForm}>Batal</button>}
-          {full && <span className="form-note">Batas {LIMITS.agents} agent tercapai.</span>}
+          {full && <>
+            <span className="form-note">Batas {ws.settings.agentLimit} agent tercapai.</span>
+            <button className="secondary" type="button" onClick={() => go('settings')}>Buka Pengaturan</button>
+          </>}
         </div>
       </form>
       <section className="panel">
@@ -425,6 +430,61 @@ function OfficePage({ ws, go }: PageProps) {
   );
 }
 
+function VirtualOfficePage({ ws, go }: PageProps) {
+  const presence = officePresence(ws);
+  const zones: OfficeZone[] = ['desk', 'review', 'lounge'];
+  return (
+    <>
+      <PageHead title="Virtual Office" note="Papan tim per ruang untuk melihat peran, status, dan tugas tiap agent. Untuk denah visualnya, buka menu Kantor.">
+        {presence.length > 0 && <button className="secondary" onClick={() => go('tasks')}>Buka Tugas</button>}
+      </PageHead>
+      {presence.length ? (
+        <div className="vo-board">
+          {zones.map(zone => {
+            const seats = presence.filter(entry => entry.zone === zone);
+            return (
+              <section className={`panel vo-zone vo-zone-${zone}`} key={zone} aria-label={zoneLabels[zone]}>
+                <div className="panel-head split">
+                  <h2>{zoneLabels[zone]}</h2>
+                  <span className="count">{seats.length} agent</span>
+                </div>
+                <p className="form-note vo-note">{zoneNotes[zone]}</p>
+                {seats.length ? (
+                  <ul className="vo-list">
+                    {seats.map(({ agent, activity, task }) => (
+                      <li className="vo-card" key={agent.id}>
+                        <div className="vo-person">
+                          <Avatar agent={agent} />
+                          <div className="row-main">
+                            <strong>{agent.name}</strong>
+                            <span>{agent.role || 'Peran belum diisi'}</span>
+                          </div>
+                          <span className={`badge ${activity}`}>{activityLabels[activity]}</span>
+                        </div>
+                        {task ? (
+                          <div className="vo-task">
+                            <small>{task.id} · {statusLabels[task.status]}</small>
+                            <span>{task.title}</span>
+                          </div>
+                        ) : <p className="vo-idle">Belum ada tugas terbuka.</p>}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="zone-empty">Kosong</p>}
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="panel">
+          <p className="empty">Virtual Office masih kosong. Tambah agent untuk melihat papan tim di sini.</p>
+          <div className="panel-body"><button className="secondary" onClick={() => go('agents')}>Buka Agent</button></div>
+        </section>
+      )}
+    </>
+  );
+}
+
 function ActivityPage({ ws }: PageProps) {
   return (
     <>
@@ -460,7 +520,7 @@ function GuidePage({ ws, ask, replace }: PageProps & { replace: (next: Workspace
     }
     ask({
       title: 'Ganti data dengan isi berkas?',
-      body: `Berkas berisi ${parsed.agents.length} agent, ${parsed.projects.length} proyek, dan ${parsed.tasks.length} tugas. Data di browser ini akan diganti seluruhnya.`,
+      body: `Berkas berisi ${parsed.agents.length} agent, ${parsed.projects.length} proyek, dan ${parsed.tasks.length} tugas, dengan batas ${parsed.settings.agentLimit} agent. Data dan pengaturan di browser ini akan diganti seluruhnya.`,
       action: 'Ganti data',
       run: () => { replace(parsed); setMessage('Data dari berkas sudah dimuat.'); },
     });
@@ -491,6 +551,7 @@ function GuidePage({ ws, ask, replace }: PageProps & { replace: (next: Workspace
           <li>Buat tugas, pilih proyek dan agent penanggung jawabnya.</li>
           <li>Tekan Mulai saat agent mengerjakan, lalu Ajukan review saat hasilnya siap.</li>
           <li>Periksa hasilnya, lalu Setujui atau Minta revisi dari Ringkasan atau Tugas.</li>
+          <li>Pantau posisi tim di Virtual Office atau denahnya di Kantor.</li>
           <li>Ekspor data secara berkala sebagai cadangan.</li>
         </ol>
       </section>
@@ -502,7 +563,7 @@ function GuidePage({ ws, ask, replace }: PageProps & { replace: (next: Workspace
             <button className="secondary" onClick={exportData}><Download size={15} />Ekspor JSON</button>
             <button className="secondary" onClick={() => fileInput.current?.click()}><Upload size={15} />Impor JSON</button>
             <input ref={fileInput} className="sr-only" type="file" accept="application/json,.json" tabIndex={-1} aria-label="Berkas cadangan JSON" onChange={importData} />
-            <button className="ghost danger" disabled={ws.seq === 0} onClick={() => ask({ title: 'Hapus semua data?', body: 'Semua agent, proyek, tugas, dan aktivitas di browser ini dihapus. Tindakan ini tidak bisa dibatalkan.', action: 'Hapus semua', run: () => { replace(makeWorkspace()); setMessage('Semua data sudah dihapus.'); } })}><Trash2 size={15} />Hapus semua data</button>
+            <button className="ghost danger" disabled={ws.seq === 0} onClick={() => ask({ title: 'Hapus semua data?', body: 'Semua agent, proyek, tugas, dan aktivitas di browser ini dihapus. Batas agent kembali ke 12, tema ke Terang, dan aturan token ke nilai awal. Tindakan ini tidak bisa dibatalkan.', action: 'Hapus semua', run: () => { replace(makeWorkspace()); setMessage('Semua data sudah dihapus.'); } })}><Trash2 size={15} />Hapus semua data</button>
           </div>
           {message && <p className="form-note" role="status">{message}</p>}
         </div>
@@ -511,9 +572,100 @@ function GuidePage({ ws, ask, replace }: PageProps & { replace: (next: Workspace
         <h2 className="panel-head">Yang perlu kamu tahu</h2>
         <div className="panel-body">
           <p>Brother Orchestrator mencatat dan menampilkan pekerjaan tim agent kamu. Aplikasi ini tidak menjalankan AI: status tugas digerakkan oleh kamu, dan tombol Setujui hanya mengubah status di sini.</p>
+          <p>Aturan saat token hampir habis di menu Pengaturan baru berupa kebijakan yang disimpan. Template ini belum membaca pemakaian token dan belum menghentikan agent; runtime yang kamu hubungkan nanti yang menjalankan kebijakan itu.</p>
           <p>Tidak ada formulir API key. Jangan menaruh API key, token, atau kata sandi di kolom mana pun. Cara menghubungkan runtime agent kamu sendiri dijelaskan di berkas README.</p>
         </div>
       </section>
+    </>
+  );
+}
+
+function SettingsPage({ ws, commit, go, saveFailed }: PageProps) {
+  const [draft, setDraft] = useState<WorkspaceSettings>(ws.settings);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const dirty = draft.agentLimit !== ws.settings.agentLimit || draft.theme !== ws.settings.theme || draft.tokenGuard.remainingPercent !== ws.settings.tokenGuard.remainingPercent || draft.tokenGuard.action !== ws.settings.tokenGuard.action;
+
+  function change(next: Partial<WorkspaceSettings>) {
+    setDraft(current => ({ ...current, ...next }));
+    setError('');
+    setMessage('');
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!commit(updateSettings(ws, draft))) {
+      setError('Pengaturan belum berubah atau tidak dapat dipakai. Periksa pilihan lalu coba lagi.');
+      return;
+    }
+    setError('');
+    setMessage('Pengaturan diterapkan.');
+  }
+
+  return (
+    <>
+      <PageHead title="Pengaturan" note="Atur kapasitas agent, tampilan, dan aturan token untuk ruang kerja ini." />
+      <form className="panel form settings-form" onSubmit={submit}>
+        <fieldset className="setting-group">
+          <legend>Kapasitas agent</legend>
+          <p className="form-note">{ws.agents.length} agent terdaftar · batas saat ini {ws.settings.agentLimit}.</p>
+          <div className="choice-grid four">
+            {agentLimitOptions.map(option => {
+              const tooSmall = option < ws.agents.length;
+              return (
+                <label className={`choice${tooSmall ? ' is-disabled' : ''}`} key={option}>
+                  <input type="radio" name="agentLimit" value={option} checked={draft.agentLimit === option} disabled={tooSmall} onChange={() => change({ agentLimit: option })} />
+                  <span className="choice-copy"><strong>{option}</strong><small>{tooSmall ? 'Terlalu kecil' : 'agent'}</small></span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="form-note">{ws.agents.length > 0 ? `Ada ${ws.agents.length} agent terdaftar, jadi pilihan yang lebih kecil dinonaktifkan.` : 'Belum ada agent terdaftar.'} Mengubah batas tidak menghapus agent atau tugas.</p>
+        </fieldset>
+
+        <fieldset className="setting-group">
+          <legend>Tampilan</legend>
+          <p className="form-note">Tema berlaku untuk seluruh ruang kerja setelah pengaturan disimpan.</p>
+          <div className="choice-grid two">
+            {themes.map(theme => (
+              <label className="choice" key={theme}>
+                <input type="radio" name="theme" value={theme} checked={draft.theme === theme} onChange={() => change({ theme: theme as Theme })} />
+                <span className="choice-copy"><strong>{themeLabels[theme]}</strong><small>{theme === 'light' ? 'Latar terang' : 'Latar gelap'}</small></span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="setting-group">
+          <legend>Batas pengerjaan token</legend>
+          <p className="form-note" id="token-note">Aturan ini disimpan sebagai kebijakan untuk runtime agent yang nanti dihubungkan. Template ini belum membaca pemakaian token dan belum bisa menghentikan agent sungguhan.</p>
+          <label className="capacity-field">Sisa token saat aturan aktif
+            <select value={draft.tokenGuard.remainingPercent} aria-describedby="token-note" onChange={event => change({ tokenGuard: { ...draft.tokenGuard, remainingPercent: Number(event.target.value) as TokenThreshold } })}>
+              {tokenThresholds.map(value => <option key={value} value={value}>Sisa {value}%</option>)}
+            </select>
+          </label>
+          <div className="field-block">
+            <p className="field-label" id="token-action-label">Aksi saat token hampir habis</p>
+            <div className="choice-grid three" role="radiogroup" aria-labelledby="token-action-label">
+              {tokenActions.map(action => (
+                <label className="choice" key={action}>
+                  <input type="radio" name="tokenAction" value={action} checked={draft.tokenGuard.action === action} onChange={() => change({ tokenGuard: { ...draft.tokenGuard, action: action as TokenAction } })} />
+                  <span className="choice-copy"><strong>{tokenActionLabels[action]}</strong><small>{tokenActionNotes[action]}</small></span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </fieldset>
+
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <div className="form-actions">
+          <button className="primary" type="submit" disabled={!dirty}>Simpan pengaturan</button>
+          <button className="secondary" type="button" onClick={() => go('agents')}>Buka Agent</button>
+        </div>
+        {message && (saveFailed
+          ? <p className="form-error" role="alert">Perubahan tampil di layar, tetapi gagal disimpan di browser. Ekspor data dari menu Panduan supaya tidak hilang.</p>
+          : <p className="form-note" role="status">{message}</p>)}
+        <p className="form-note">Pengaturan tersimpan di browser ini dan ikut dalam ekspor JSON. Semua pengaturan kembali ke nilai awal saat data dihapus.</p>
+      </form>
     </>
   );
 }
@@ -527,6 +679,11 @@ export default function App() {
   const dialog = useRef<HTMLDialogElement>(null);
   const main = useRef<HTMLElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = ws.settings.theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', ws.settings.theme === 'dark' ? '#101619' : '#f5f7f8');
+  }, [ws.settings.theme]);
 
   // Nothing is written until the first change, so unreadable saved data is not overwritten just by opening the app.
   useEffect(() => {
@@ -555,7 +712,7 @@ export default function App() {
     main.current?.focus();
     window.scrollTo(0, 0);
   };
-  const props: PageProps = { ws, commit, ask: setConfirm, go };
+  const props: PageProps = { ws, commit, ask: setConfirm, go, saveFailed };
   const reviewCount = summarize(ws).review;
 
   return (
@@ -585,9 +742,11 @@ export default function App() {
         {page === 'overview' && <OverviewPage {...props} />}
         {page === 'agents' && <AgentsPage {...props} />}
         {page === 'tasks' && <TasksPage {...props} />}
+        {page === 'virtual-office' && <VirtualOfficePage {...props} />}
         {page === 'office' && <OfficePage {...props} />}
         {page === 'activity' && <ActivityPage {...props} />}
         {page === 'guide' && <GuidePage {...props} replace={setWs} />}
+        {page === 'settings' && <SettingsPage {...props} />}
       </main>
       {confirm && (
         <dialog ref={dialog} aria-labelledby="confirm-title" onClose={() => setConfirm(null)}>

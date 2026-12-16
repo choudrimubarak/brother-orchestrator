@@ -8,7 +8,26 @@ export type Agent = { id: string; name: string; role: string; source: string; co
 export type Project = { id: string; name: string };
 export type Task = { id: string; title: string; description: string; project: string; agent: string; status: TaskStatus; createdAt: number; updatedAt: number };
 export type Activity = { id: string; message: string; at: number; tone: Tone };
-export type Workspace = { seq: number; taskSeq: number; agents: Agent[]; projects: Project[]; tasks: Task[]; events: Activity[] };
+
+export const agentLimitOptions = [8, 12, 18, 25] as const;
+export type AgentLimit = typeof agentLimitOptions[number];
+export const themes = ['light', 'dark'] as const;
+export type Theme = typeof themes[number];
+export const themeLabels: Record<Theme, string> = { light: 'Terang', dark: 'Gelap' };
+export const tokenThresholds = [10, 20, 25] as const;
+export type TokenThreshold = typeof tokenThresholds[number];
+export const tokenActions = ['stop', 'review', 'warn'] as const;
+export type TokenAction = typeof tokenActions[number];
+export const tokenActionLabels: Record<TokenAction, string> = { stop: 'Stop', review: 'Ajukan review', warn: 'Beri tanda' };
+export const tokenActionNotes: Record<TokenAction, string> = {
+  stop: 'Hentikan pengerjaan dan biarkan tugas di status saat ini.',
+  review: 'Hentikan pengerjaan lalu ajukan hasilnya untuk review.',
+  warn: 'Tetap lanjut bekerja sambil menampilkan tanda peringatan.',
+};
+export type TokenGuard = { remainingPercent: TokenThreshold; action: TokenAction };
+export type WorkspaceSettings = { agentLimit: AgentLimit; theme: Theme; tokenGuard: TokenGuard };
+export type Workspace = { seq: number; taskSeq: number; settings: WorkspaceSettings; agents: Agent[]; projects: Project[]; tasks: Task[]; events: Activity[] };
+export const MAX_AGENTS = agentLimitOptions[agentLimitOptions.length - 1];
 
 export const LIMITS = { name: 40, role: 60, source: 60, title: 100, description: 500, agents: 12, projects: 12, tasks: 200, events: 50 } as const;
 export const colorLabels: Record<AgentColor, string> = { teal: 'Hijau toska', blue: 'Biru', violet: 'Ungu', amber: 'Kuning tua', rose: 'Merah muda', slate: 'Abu-abu' };
@@ -23,8 +42,10 @@ const transitions: Record<TaskAction, { from: TaskStatus; to: TaskStatus; tone: 
   retry: { from: 'blocked', to: 'queued', tone: 'muted', verb: 'Masuk antrean lagi' },
 };
 
+const defaultTokenGuard = (): TokenGuard => ({ remainingPercent: 20, action: 'stop' });
+
 export function makeWorkspace(): Workspace {
-  return { seq: 0, taskSeq: 0, agents: [], projects: [], tasks: [], events: [] };
+  return { seq: 0, taskSeq: 0, settings: { agentLimit: LIMITS.agents, theme: 'light', tokenGuard: defaultTokenGuard() }, agents: [], projects: [], tasks: [], events: [] };
 }
 
 export function actionsFor(status: TaskStatus): TaskAction[] {
@@ -46,6 +67,38 @@ function record(state: Workspace, patch: Partial<Workspace>, message: string, to
   return { ...state, ...patch, seq, events: [{ id: `e${seq}`, message, at: now, tone }, ...state.events].slice(0, LIMITS.events) };
 }
 
+const isAgentLimit = (value: unknown): value is AgentLimit => typeof value === 'number' && (agentLimitOptions as readonly number[]).includes(value);
+const isTheme = (value: unknown): value is Theme => typeof value === 'string' && (themes as readonly string[]).includes(value);
+
+function readTokenGuard(value: unknown): TokenGuard | null {
+  if (!isRecord(value)) return null;
+  const { remainingPercent, action } = value;
+  if (typeof remainingPercent !== 'number' || !(tokenThresholds as readonly number[]).includes(remainingPercent)) return null;
+  if (typeof action !== 'string' || !(tokenActions as readonly string[]).includes(action)) return null;
+  return { remainingPercent: remainingPercent as TokenThreshold, action: action as TokenAction };
+}
+
+export function setAgentLimit(state: Workspace, agentLimit: number, now = Date.now()): Workspace {
+  if (!isAgentLimit(agentLimit) || agentLimit < state.agents.length || agentLimit === state.settings.agentLimit) return state;
+  return record(state, { settings: { ...state.settings, agentLimit } }, `Batas agent diubah menjadi ${agentLimit}`, 'muted', now);
+}
+
+// The token policy is only stored here; the optional runtime has to enforce it when connected later.
+export function updateSettings(state: Workspace, next: WorkspaceSettings, now = Date.now()): Workspace {
+  if (!isRecord(next) || !isAgentLimit(next.agentLimit) || next.agentLimit < state.agents.length || !isTheme(next.theme)) return state;
+  const tokenGuard = readTokenGuard(next.tokenGuard);
+  if (!tokenGuard) return state;
+  const settings: WorkspaceSettings = { agentLimit: next.agentLimit, theme: next.theme, tokenGuard };
+  const old = state.settings;
+  const changes: string[] = [];
+  if (old.agentLimit !== settings.agentLimit) changes.push(`batas agent ${settings.agentLimit}`);
+  if (old.theme !== settings.theme) changes.push(`tema ${themeLabels[settings.theme].toLowerCase()}`);
+  if (old.tokenGuard.remainingPercent !== tokenGuard.remainingPercent) changes.push(`token tersisa ${tokenGuard.remainingPercent}%`);
+  if (old.tokenGuard.action !== tokenGuard.action) changes.push(`aksi token ${tokenActionLabels[tokenGuard.action].toLowerCase()}`);
+  if (!changes.length) return state;
+  return record(state, { settings }, `Pengaturan diperbarui: ${changes.join(', ')}`, 'muted', now);
+}
+
 export type AgentInput = { name: string; role: string; source: string; color: string };
 
 function cleanAgent(agents: Agent[], input: AgentInput, selfId?: string): Omit<Agent, 'id'> | null {
@@ -60,7 +113,7 @@ function cleanAgent(agents: Agent[], input: AgentInput, selfId?: string): Omit<A
 
 export function addAgent(state: Workspace, input: AgentInput, now = Date.now()): Workspace {
   const agent = cleanAgent(state.agents, input);
-  if (!agent || state.agents.length >= LIMITS.agents) return state;
+  if (!agent || state.agents.length >= state.settings.agentLimit) return state;
   const seq = state.seq + 1;
   return record(state, { seq, agents: [...state.agents, { id: `a${seq}`, ...agent }] }, `Agent ditambahkan: ${agent.name}`, 'muted', now);
 }
@@ -152,7 +205,9 @@ export function officePresence(state: Workspace): Presence[] {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+// JavaScript Date only supports ±8.64e15 ms; larger timestamps would throw when rendered.
+const MAX_TIME = 8.64e15;
+const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_TIME;
 const isLine = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max && value === line(value);
 const tones: Tone[] = ['green', 'blue', 'amber', 'muted'];
 
@@ -164,9 +219,20 @@ export function parseWorkspace(raw: string | null): Workspace | null {
   if (!isRecord(data) || !isCount(data.seq) || !isCount(data.taskSeq)) return null;
   const { agents, projects, tasks, events } = data;
   if (!Array.isArray(agents) || !Array.isArray(projects) || !Array.isArray(tasks) || !Array.isArray(events)) return null;
-  if (agents.length > LIMITS.agents || projects.length > LIMITS.projects || tasks.length > LIMITS.tasks || events.length > LIMITS.events) return null;
+  if (projects.length > LIMITS.projects || tasks.length > LIMITS.tasks || events.length > LIMITS.events) return null;
+
+  let settings: WorkspaceSettings = makeWorkspace().settings;
+  if (data.settings !== undefined) {
+    const saved = data.settings;
+    if (!isRecord(saved) || !isAgentLimit(saved.agentLimit) || agents.length > saved.agentLimit) return null;
+    const theme = saved.theme === undefined ? settings.theme : isTheme(saved.theme) ? saved.theme : null;
+    const tokenGuard = saved.tokenGuard === undefined ? settings.tokenGuard : readTokenGuard(saved.tokenGuard);
+    if (!theme || !tokenGuard) return null;
+    settings = { agentLimit: saved.agentLimit, theme, tokenGuard };
+  } else if (agents.length > settings.agentLimit) return null;
 
   const result = makeWorkspace();
+  result.settings = settings;
   const ids = new Set<string>();
   const numbers: number[] = [data.seq];
   const fresh = (id: unknown, pattern: RegExp): id is string => {
